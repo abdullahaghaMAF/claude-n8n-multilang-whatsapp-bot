@@ -1,0 +1,151 @@
+{
+  "name": "Multi-Language WhatsApp Support Bot",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "twilio",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-twilio",
+      "name": "Twilio Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body;\nconst from = body.From || '';\nconst message = body.Body || '';\nconst profileName = body.ProfileName || 'User';\n\nreturn [{\n  json: {\n    user_id: from,\n    message: message,\n    user_name: profileName\n  }\n}];"
+      },
+      "id": "parse-twilio",
+      "name": "Parse Twilio Body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:8000/message",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "user_id",
+              "value": "={{ $json.user_id }}"
+            },
+            {
+              "name": "message",
+              "value": "={{ $json.message }}"
+            },
+            {
+              "name": "user_name",
+              "value": "={{ $json.user_name }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "call-fastapi",
+      "name": "Call FastAPI Bot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const result = $input.first().json;\nconst reply = result.reply || 'Sorry, something went wrong.';\nconst lang = result.detected_language || 'Unknown';\nconst sentiment = result.sentiment || 'neutral';\nconst turns = result.turn_count || 1;\n\nconst footer = `\\n\\n_Language: ${lang} | Turn: ${turns}_`;\n\nreturn [{\n  json: {\n    to: result.user_id || $('Parse Twilio Body').first().json.user_id,\n    reply: reply + footer\n  }\n}];"
+      },
+      "id": "format-reply",
+      "name": "Format Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.twilio.com/2010-04-01/Accounts/{{ $env.TWILIO_ACCOUNT_SID }}/Messages.json",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "From",
+              "value": "={{ $env.TWILIO_WHATSAPP_FROM }}"
+            },
+            {
+              "name": "To",
+              "value": "={{ $json.to }}"
+            },
+            {
+              "name": "Body",
+              "value": "={{ $json.reply }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "send-whatsapp",
+      "name": "Send WhatsApp Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response></Response>",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/xml"
+              }
+            ]
+          }
+        }
+      },
+      "id": "respond-twilio",
+      "name": "Respond to Twilio",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [460, 500]
+    }
+  ],
+  "connections": {
+    "Twilio Webhook": {
+      "main": [
+        [
+          {"node": "Parse Twilio Body", "type": "main", "index": 0},
+          {"node": "Respond to Twilio", "type": "main", "index": 0}
+        ]
+      ]
+    },
+    "Parse Twilio Body": {
+      "main": [[{"node": "Call FastAPI Bot", "type": "main", "index": 0}]]
+    },
+    "Call FastAPI Bot": {
+      "main": [[{"node": "Format Reply", "type": "main", "index": 0}]]
+    },
+    "Format Reply": {
+      "main": [[{"node": "Send WhatsApp Reply", "type": "main", "index": 0}]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
